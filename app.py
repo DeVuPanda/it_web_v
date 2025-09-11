@@ -1,6 +1,7 @@
 import os
 import sqlite3
 from flask import Flask, g, render_template, request, redirect, url_for, flash
+from itertools import product
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FOLDER = os.path.join(APP_DIR, "databases")
@@ -273,6 +274,65 @@ def edit_row(name, table, rowid):
     finally:
         conn.close()
     return redirect(url_for("view_table", name=name, table=table))
+
+
+@app.route("/db/<name>/cross_join")
+def cross_join_selection(name):
+    conn = get_conn_for_db(name)
+    cur = conn.cursor()
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+    tables = [r["name"] for r in cur.fetchall()]
+    conn.close()
+    return render_template("cross_join_select.html", dbname=name, tables=tables)
+
+
+@app.route("/db/<name>/cross_join/result", methods=["POST"])
+def cross_join_result(name):
+    selected_tables = request.form.getlist("tables")
+    if len(selected_tables) < 2:
+        flash("Виберіть хоча б дві таблиці для cross join", "danger")
+        return redirect(url_for("cross_join_selection", name=name))
+
+    try:
+        conn = get_conn_for_db(name)
+        cur = conn.cursor()
+
+        tables_data = {}
+        columns_info = {}
+
+        for table in selected_tables:
+            cur.execute(f'PRAGMA table_info("{table}")')
+            cols_info = cur.fetchall()
+            columns_info[table] = [c["name"] for c in cols_info]
+
+            cur.execute(f'SELECT * FROM "{table}"')
+            tables_data[table] = cur.fetchall()
+
+        result = []
+        for combination in product(*[tables_data[table] for table in selected_tables]):
+            row = {}
+            for i, table in enumerate(selected_tables):
+                table_data = combination[i]
+                for j, col in enumerate(columns_info[table]):
+                    row[f"{table}.{col}"] = table_data[j]
+            result.append(row)
+
+        conn.close()
+
+        all_columns = []
+        for table in selected_tables:
+            for col in columns_info[table]:
+                all_columns.append(f"{table}.{col}")
+
+        return render_template("cross_join_result.html",
+                               dbname=name,
+                               tables=selected_tables,
+                               columns=all_columns,
+                               rows=result)
+
+    except Exception as e:
+        flash(f"Помилка при виконанні cross join: {e}", "danger")
+        return redirect(url_for("cross_join_selection", name=name))
 
 
 if __name__ == "__main__":
