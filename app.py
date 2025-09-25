@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import re
 from flask import Flask, g, render_template, request, redirect, url_for, flash
 from itertools import product
 
@@ -32,7 +33,6 @@ def init_meta():
 
 init_meta()
 
-
 def db_path(name):
     return os.path.join(DB_FOLDER, f"{name}.db")
 
@@ -47,7 +47,9 @@ TYPE_MAP = {
     "integer": "INTEGER",
     "real": "REAL",
     "char": "TEXT",
-    "string": "TEXT"
+    "string": "TEXT",
+    "stringinvl": "TEXT",
+    "html": "TEXT"
 }
 
 def parse_columns_spec(spec_str):
@@ -66,11 +68,100 @@ def parse_columns_spec(spec_str):
             sqlt = TYPE_MAP.get(typ)
             if not sqlt:
                 raise ValueError(f"Невідомий тип '{typ}'. Доступні: {', '.join(TYPE_MAP.keys())}")
-            cols.append((name, sqlt))
+            cols.append((name, sqlt, typ))
         else:
             name = p.strip()
-            cols.append((name, TYPE_MAP["string"]))
+            cols.append((name, TYPE_MAP["string"], "string"))
     return cols
+
+
+def validate_stringinvl(value):
+    if not value or value.strip() == "":
+        return True, ""
+
+    pattern = r'^[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+(-[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+)*$'
+
+    if re.match(pattern, value.strip()):
+        return True, ""
+    else:
+        return False, f"Невірний формат stringinvl: '{value}'. Очікується формат 'слово-слово-слово' без пробілів"
+
+
+def validate_html(value):
+
+    if not value or value.strip() == "":
+        return True, ""  # Empty values are allowed
+
+    value = value.strip()
+
+    if not value.lower().endswith('.html'):
+        return False, f"Невірний формат html: '{value}'. Шлях повинен вести до .html файлу"
+
+    if re.match(r'^[a-zA-Z]:[\\\/]|^[\\\/]|^[a-zA-Zа-яА-ЯіІїЇєЄ0-9._\-\\\/\s:]+\.html$', value):
+        return True, ""
+    else:
+        return False, f"Невірний формат шляху html: '{value}'"
+
+
+def validate_field_value(value, data_type):
+
+    if data_type == "stringinvl":
+        return validate_stringinvl(value)
+    elif data_type == "html":
+        return validate_html(value)
+    else:
+        return True, ""
+
+
+def get_column_types(name, table):
+
+    conn = get_conn_for_db(name)
+    cur = conn.cursor()
+
+    cur.execute("""
+    SELECT name FROM sqlite_master 
+    WHERE type='table' AND name='_column_types'
+    """)
+
+    if cur.fetchone():
+        cur.execute("""
+        SELECT column_name, original_type 
+        FROM _column_types 
+        WHERE table_name = ?
+        """, (table,))
+
+        types_dict = {}
+        for row in cur.fetchall():
+            types_dict[row["column_name"]] = row["original_type"]
+
+        conn.close()
+        return types_dict
+
+    conn.close()
+    return {}
+
+
+def store_column_types(name, table, columns_with_types):
+
+    conn = get_conn_for_db(name)
+    cur = conn.cursor()
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS _column_types (
+        table_name TEXT NOT NULL,
+        column_name TEXT NOT NULL,
+        original_type TEXT NOT NULL,
+        PRIMARY KEY (table_name, column_name)
+    )""")
+
+    for col_name, sql_type, original_type in columns_with_types:
+        cur.execute("""
+        INSERT OR REPLACE INTO _column_types (table_name, column_name, original_type)
+        VALUES (?, ?, ?)
+        """, (table, col_name, original_type))
+
+    conn.commit()
+    conn.close()
 
 
 @app.route("/")
@@ -139,7 +230,7 @@ def open_db(name):
         return redirect(url_for("index"))
     cur = conn.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-    tables = [r["name"] for r in cur.fetchall()]
+    tables = [r["name"] for r in cur.fetchall() if r["name"] != "_column_types"]
     conn.close()
     return render_template("db.html", dbname=name, tables=tables)
 
@@ -169,6 +260,9 @@ def create_table(name):
         cur.execute(sql)
         conn.commit()
         conn.close()
+
+        store_column_types(name, table_name, cols)
+
         flash(f"Таблиця '{table_name}' створена", "success")
     except sqlite3.OperationalError as e:
         flash(f"Помилка створення таблиці: {e}", "danger")
@@ -181,6 +275,9 @@ def drop_table(name, table):
         conn = get_conn_for_db(name)
         cur = conn.cursor()
         cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+
+        cur.execute("DELETE FROM _column_types WHERE table_name = ?", (table,))
+
         conn.commit()
         conn.close()
         flash(f"Таблиця '{table}' видалена", "success")
@@ -199,7 +296,11 @@ def view_table(name, table):
     cur.execute(f'SELECT rowid, * FROM "{table}"')
     rows = cur.fetchall()
     conn.close()
-    return render_template("table.html", dbname=name, tablename=table, columns=columns, rows=rows)
+
+    column_types = get_column_types(name, table)
+
+    return render_template("table.html", dbname=name, tablename=table,
+                           columns=columns, rows=rows, column_types=column_types)
 
 
 @app.route("/db/<name>/table/<table>/insert", methods=["POST"])
@@ -209,10 +310,27 @@ def insert_row(name, table):
     cur.execute(f'PRAGMA table_info("{table}")')
     cols_info = cur.fetchall()
     columns = [c["name"] for c in cols_info]
+
+    column_types = get_column_types(name, table)
+
     values = []
+    validation_errors = []
+
     for col in columns:
         v = request.form.get(col, "")
+
+        col_type = column_types.get(col, "")
+        is_valid, error_msg = validate_field_value(v, col_type)
+
+        if not is_valid:
+            validation_errors.append(f"Колонка '{col}': {error_msg}")
+
         values.append(v if v != "" else None)
+
+    if validation_errors:
+        for error in validation_errors:
+            flash(error, "danger")
+        return redirect(url_for("view_table", name=name, table=table))
 
     placeholders = ", ".join(["?"] * len(values))
     cols_sql = ", ".join([f'"{c}"' for c in columns])
@@ -228,7 +346,6 @@ def insert_row(name, table):
         conn.close()
 
     return redirect(url_for("view_table", name=name, table=table))
-
 
 
 @app.route("/db/<name>/table/<table>/delete/<int:rowid>", methods=["POST"])
@@ -253,6 +370,8 @@ def edit_row(name, table, rowid):
     cols_info = cur.fetchall()
     columns = [c["name"] for c in cols_info]
 
+    column_types = get_column_types(name, table)
+
     if request.method == "GET":
         cur.execute(f'SELECT rowid, * FROM "{table}" WHERE rowid = ?', (rowid,))
         row = cur.fetchone()
@@ -260,9 +379,32 @@ def edit_row(name, table, rowid):
         if not row:
             flash("Рядок не знайдено", "danger")
             return redirect(url_for("view_table", name=name, table=table))
-        return render_template("edit_row.html", dbname=name, tablename=table, columns=columns, row=row)
+        return render_template("edit_row.html", dbname=name, tablename=table,
+                               columns=columns, row=row, column_types=column_types)
 
-    values = [request.form.get(col, None) for col in columns]
+    validation_errors = []
+    values = []
+
+    for col in columns:
+        v = request.form.get(col, "")
+
+        col_type = column_types.get(col, "")
+        is_valid, error_msg = validate_field_value(v, col_type)
+
+        if not is_valid:
+            validation_errors.append(f"Колонка '{col}': {error_msg}")
+
+        values.append(v if v != "" else None)
+
+    if validation_errors:
+        for error in validation_errors:
+            flash(error, "danger")
+        cur.execute(f'SELECT rowid, * FROM "{table}" WHERE rowid = ?', (rowid,))
+        row = cur.fetchone()
+        conn.close()
+        return render_template("edit_row.html", dbname=name, tablename=table,
+                               columns=columns, row=row, column_types=column_types)
+
     set_clause = ", ".join([f'"{c}" = ?' for c in columns])
     q = f'UPDATE "{table}" SET {set_clause} WHERE rowid = ?'
     try:
@@ -281,7 +423,7 @@ def cross_join_selection(name):
     conn = get_conn_for_db(name)
     cur = conn.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-    tables = [r["name"] for r in cur.fetchall()]
+    tables = [r["name"] for r in cur.fetchall() if r["name"] != "_column_types"]
     conn.close()
     return render_template("cross_join_select.html", dbname=name, tables=tables)
 
