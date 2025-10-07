@@ -86,23 +86,31 @@
 
   <h5>Додати рядок</h5>
   <form method="post" action="{{ url_for('insert_row', name=dbname, table=tablename) }}" class="row g-2">
-    {% for c in columns %}
-      <div class="col-md-3">
-        {% if column_types and column_types.get(c) == 'stringinvl' %}
-          <input name="{{ c }}" class="form-control" placeholder="{{ c }}" title="Формат: слово-слово-слово (без пробілів, розділення дефісами)" pattern="[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+(-[a-zA-Zа-yaА-ЯіІїЇєЄ0-9]+)*">
-        {% elif column_types and column_types.get(c) == 'html' %}
-          <input name="{{ c }}" class="form-control" placeholder="{{ c }}" title="Шлях до HTML файлу (повинен закінчуватися на .html)" pattern=".*\.html$">
-        {% else %}
-          <input name="{{ c }}" class="form-control" placeholder="{{ c }}">
-        {% endif %}
+   {% for c in columns %}
+  <div class="col-md-3">
+    {% if column_types and column_types.get(c) == 'stringinvl' %}
+      <input name="{{ c }}" class="form-control" placeholder="{{ c }}" title="Формат: слово-слово-слово (без пробілів, розділення дефісами)" pattern="[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+(-[a-zA-Zа-yaА-ЯіІїЇєЄ0-9]+)*">
+    {% elif column_types and column_types.get(c) == 'html' %}
+      <input name="{{ c }}" class="form-control" placeholder="{{ c }}" title="Шлях до HTML файлу (повинен закінчуватися на .html)" pattern=".*\.html$">
+    {% elif column_types and column_types.get(c) == 'integer' %}
+      <input name="{{ c }}" type="number" step="1" class="form-control" placeholder="{{ c }}" title="Ціле число">
+    {% elif column_types and column_types.get(c) == 'real' %}
+      <input name="{{ c }}" type="number" step="any" class="form-control" placeholder="{{ c }}" title="Число з плаваючою точкою">
+    {% else %}
+      <input name="{{ c }}" class="form-control" placeholder="{{ c }}">
+    {% endif %}
 
-        {% if column_types and column_types.get(c) == 'stringinvl' %}
-          <div class="validation-hint stringinvl-hint">Формат: слово-слово-слово</div>
-        {% elif column_types and column_types.get(c) == 'html' %}
-          <div class="validation-hint html-hint">Шлях до .html файлу</div>
-        {% endif %}
-      </div>
-    {% endfor %}
+    {% if column_types and column_types.get(c) == 'stringinvl' %}
+      <div class="validation-hint stringinvl-hint">Формат: слово-слово-слово</div>
+    {% elif column_types and column_types.get(c) == 'html' %}
+      <div class="validation-hint html-hint">Шлях до .html файлу</div>
+    {% elif column_types and column_types.get(c) == 'integer' %}
+      <div class="validation-hint">Ціле число</div>
+    {% elif column_types and column_types.get(c) == 'real' %}
+      <div class="validation-hint">Дійсне число</div>
+    {% endif %}
+  </div>
+{% endfor %}
     <div class="col-md-2">
       <button class="btn btn-success w-100">Додати</button>
     </div>

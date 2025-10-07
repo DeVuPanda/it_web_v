@@ -90,7 +90,7 @@ def validate_stringinvl(value):
 def validate_html(value):
 
     if not value or value.strip() == "":
-        return True, ""  # Empty values are allowed
+        return True, ""
 
     value = value.strip()
 
@@ -103,14 +103,77 @@ def validate_html(value):
         return False, f"Невірний формат шляху html: '{value}'"
 
 
-def validate_field_value(value, data_type):
+def validate_integer(value):
+    """Validate integer type"""
+    if not value or value.strip() == "":
+        return True, ""
 
+    try:
+        int(value.strip())
+        return True, ""
+    except ValueError:
+        return False, f"Невірний формат integer: '{value}'. Очікується ціле число"
+
+
+def validate_real(value):
+    """Validate real/float type"""
+    if not value or value.strip() == "":
+        return True, ""
+
+    try:
+        float(value.strip())
+        return True, ""
+    except ValueError:
+        return False, f"Невірний формат real: '{value}'. Очікується число з плаваючою точкою"
+
+
+def validate_text(value):
+    return True, ""
+
+
+def validate_field_value(value, data_type):
     if data_type == "stringinvl":
         return validate_stringinvl(value)
     elif data_type == "html":
         return validate_html(value)
+    elif data_type == "integer":
+        return validate_integer(value)
+    elif data_type == "real":
+        return validate_real(value)
+    elif data_type in ["char", "string"]:
+        return validate_text(value)
     else:
         return True, ""
+
+
+def migrate_existing_table_types(name, table):
+    conn = get_conn_for_db(name)
+    cur = conn.cursor()
+
+    cur.execute(f'PRAGMA table_info("{table}")')
+    cols_info = cur.fetchall()
+
+    columns_with_types = []
+    for col in cols_info:
+        col_name = col["name"]
+        sqlite_type = col["type"].upper()
+
+        if sqlite_type == "INTEGER":
+            original_type = "integer"
+        elif sqlite_type == "REAL":
+            original_type = "real"
+        elif sqlite_type == "TEXT":
+            original_type = "string"
+        else:
+            original_type = "string"
+
+        columns_with_types.append((col_name, sqlite_type, original_type))
+
+    if columns_with_types:
+        store_column_types(name, table, columns_with_types)
+        print(f"Migrated table '{table}' with inferred types: {columns_with_types}")
+
+    conn.close()
 
 
 def get_column_types(name, table):
@@ -299,6 +362,12 @@ def view_table(name, table):
 
     column_types = get_column_types(name, table)
 
+    if not column_types and columns:
+        print(f"No column types found for table '{table}', attempting migration...")
+        migrate_existing_table_types(name, table)
+        column_types = get_column_types(name, table)
+        print(f"After migration, column types: {column_types}")
+
     return render_template("table.html", dbname=name, tablename=table,
                            columns=columns, rows=rows, column_types=column_types)
 
@@ -313,6 +382,8 @@ def insert_row(name, table):
 
     column_types = get_column_types(name, table)
 
+    print(f"Column types for table {table}: {column_types}")
+
     values = []
     validation_errors = []
 
@@ -320,6 +391,9 @@ def insert_row(name, table):
         v = request.form.get(col, "")
 
         col_type = column_types.get(col, "")
+
+        print(f"Validating column '{col}' with type '{col_type}' and value '{v}'")
+
         is_valid, error_msg = validate_field_value(v, col_type)
 
         if not is_valid:
@@ -330,6 +404,7 @@ def insert_row(name, table):
     if validation_errors:
         for error in validation_errors:
             flash(error, "danger")
+        conn.close()
         return redirect(url_for("view_table", name=name, table=table))
 
     placeholders = ", ".join(["?"] * len(values))
@@ -372,6 +447,8 @@ def edit_row(name, table, rowid):
 
     column_types = get_column_types(name, table)
 
+    print(f"Column types for table {table}: {column_types}")
+
     if request.method == "GET":
         cur.execute(f'SELECT rowid, * FROM "{table}" WHERE rowid = ?', (rowid,))
         row = cur.fetchone()
@@ -389,6 +466,9 @@ def edit_row(name, table, rowid):
         v = request.form.get(col, "")
 
         col_type = column_types.get(col, "")
+
+        print(f"Validating column '{col}' with type '{col_type}' and value '{v}'")
+
         is_valid, error_msg = validate_field_value(v, col_type)
 
         if not is_valid:

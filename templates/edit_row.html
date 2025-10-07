@@ -36,35 +36,47 @@
   <form method="post">
     <div class="row g-2">
       {% for c in columns %}
-        <div class="col-md-4">
-          <label class="form-label">
-            {{ c }}
-            {% if column_types and column_types.get(c) == 'stringinvl' %}
-              <small class="text-muted">(формат: слово-слово-слово)</small>
-            {% elif column_types and column_types.get(c) == 'html' %}
-              <small class="text-muted">(шлях до .html файлу)</small>
-            {% endif %}
-          </label>
+  <div class="col-md-4">
+    <label class="form-label">
+      {{ c }}
+      {% if column_types and column_types.get(c) == 'stringinvl' %}
+        <small class="text-muted">(формат: слово-слово-слово)</small>
+      {% elif column_types and column_types.get(c) == 'html' %}
+        <small class="text-muted">(шлях до .html файлу)</small>
+      {% elif column_types and column_types.get(c) == 'integer' %}
+        <small class="text-muted">(ціле число)</small>
+      {% elif column_types and column_types.get(c) == 'real' %}
+        <small class="text-muted">(дійсне число)</small>
+      {% endif %}
+    </label>
 
-          {% if column_types and column_types.get(c) == 'stringinvl' %}
-            <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}" title="Формат: слово-слово-слово (без пробілів, розділення дефісами)" pattern="[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+(-[a-zA-Zа-yaА-ЯіІїЇєЄ0-9]+)*">
-          {% elif column_types and column_types.get(c) == 'html' %}
-            <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}" title="Шлях до HTML файлу (повинен закінчуватися на .html)" pattern=".*\.html$">
-          {% else %}
-            <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}">
-          {% endif %}
+    {% if column_types and column_types.get(c) == 'stringinvl' %}
+      <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}" title="Формат: слово-слово-слово (без пробілів, розділення дефісами)" pattern="[a-zA-Zа-яА-ЯіІїЇєЄ0-9]+(-[a-zA-Zа-yaА-ЯіІїЇєЄ0-9]+)*">
+    {% elif column_types and column_types.get(c) == 'html' %}
+      <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}" title="Шлях до HTML файлу (повинен закінчуватися на .html)" pattern=".*\.html$">
+    {% elif column_types and column_types.get(c) == 'integer' %}
+      <input name="{{ c }}" type="number" step="1" class="form-control" value="{{ row[c] or '' }}" title="Ціле число">
+    {% elif column_types and column_types.get(c) == 'real' %}
+      <input name="{{ c }}" type="number" step="any" class="form-control" value="{{ row[c] or '' }}" title="Дійсне число">
+    {% else %}
+      <input name="{{ c }}" class="form-control" value="{{ row[c] or '' }}">
+    {% endif %}
 
-          {% if column_types and column_types.get(c) == 'stringinvl' %}
-            <div class="validation-hint stringinvl-hint">
-              Формат: слово-слово-слово (наприклад: Денис-Андрій)
-            </div>
-          {% elif column_types and column_types.get(c) == 'html' %}
-            <div class="validation-hint html-hint">
-              Шлях до .html файлу (наприклад: C:\Users\Username\Documents\File.html)
-            </div>
-          {% endif %}
-        </div>
-      {% endfor %}
+    {% if column_types and column_types.get(c) == 'stringinvl' %}
+      <div class="validation-hint stringinvl-hint">
+        Формат: слово-слово-слово (наприклад: Денис-Андрій)
+      </div>
+    {% elif column_types and column_types.get(c) == 'html' %}
+      <div class="validation-hint html-hint">
+        Шлях до .html файлу (наприклад: C:\Users\Username\Documents\File.html)
+      </div>
+    {% elif column_types and column_types.get(c) == 'integer' %}
+      <div class="validation-hint">Ціле число (наприклад: 42)</div>
+    {% elif column_types and column_types.get(c) == 'real' %}
+      <div class="validation-hint">Дійсне число (наприклад: 3.14)</div>
+    {% endif %}
+  </div>
+{% endfor %}
     </div>
     <div class="mt-3">
       <button class="btn btn-primary">Зберегти</button>
